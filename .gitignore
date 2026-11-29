@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+*.pyc
+# 本地保存的 API Key 等设置，不要提交
+settings.local.json

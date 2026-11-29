@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实时录音原型画布</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">实时录音原型画布 <span class="tag">POC</span></div>
+  <div class="rec">
+    <button id="recBtn" class="btn rec-btn"><span class="dot"></span><span class="label">开始录音</span></button>
+    <div class="meter" title="麦克风音量"><div id="meterBar"></div></div>
+    <span id="recStatus" class="muted">未录音</span>
+  </div>
+  <div class="spacer"></div>
+  <span id="conn" class="conn off">连接中…</span>
+  <button id="resetBtn" class="btn ghost">清空</button>
+  <button id="settingsBtn" class="btn">⚙ 设置</button>
+</header>
+
+<div id="keyBanner" class="banner" hidden>
+  还没填大模型的 API Key，出三版和修改都要用到。<button id="keyBannerBtn" class="link">去设置 →</button>
+</div>
+
+<main class="layout">
+  <aside class="pane transcript">
+    <div class="pane-head">
+      <span>转录</span>
+      <span id="charCount" class="muted">0 字</span>
+    </div>
+    <div id="lines" class="lines">
+      <div class="empty-lines">开始录音后，讨论会实时出现在这里。<br>没有麦克风也可以点下面的「载入示例讨论」试流程。</div>
+    </div>
+    <div id="interim" class="interim"></div>
+    <div class="pane-foot">
+      <input id="manualInput" class="input" placeholder="手动补一句，回车追加到转录">
+      <div class="row">
+        <button id="demo1" class="btn small">载入示例讨论</button>
+        <button id="demo2" class="btn small">播放后续讨论</button>
+      </div>
+    </div>
+  </aside>
+
+  <section class="pane canvas">
+    <div class="tabs" id="tabs"></div>
+    <div class="betbar">
+      <div id="bet" class="bet muted">按「出三版」，模型会从讨论里读出 3 种不同理解，各做一个可点的原型。</div>
+      <div class="actions">
+        <button id="selectBtn" class="btn small" disabled>选定这一版</button>
+        <button id="openBtn" class="btn small ghost" disabled>新窗口打开</button>
+      </div>
+    </div>
+    <div class="frames" id="frames">
+      <div class="empty-canvas" id="emptyCanvas">
+        <div class="steps">
+          <div><b>1</b> 录音（或载入示例讨论）</div>
+          <div><b>2</b> 点「出三版」</div>
+          <div><b>3</b> 选定一版，继续讨论或直接提意见</div>
+        </div>
+      </div>
+      <div class="overlay" id="overlay" hidden>
+        <div class="spinner"></div>
+        <div id="overlayMsg">生成中…</div>
+        <div id="overlaySub" class="muted"></div>
+      </div>
+      <div class="updating" id="updating" hidden><span class="spinner sm"></span><span id="updatingMsg"></span></div>
+    </div>
+  </section>
+</main>
+
+<footer class="bottombar">
+  <button id="makeBtn" class="btn primary">出三版</button>
+  <div class="feedback">
+    <input id="fbInput" class="input" placeholder="对选定的那一版提意见，回车发送（例如：把首页的积分换成储值卡）">
+    <button id="fbSend" class="btn">发送</button>
+    <button id="pttBtn" class="btn ptt">🎙 按住说话</button>
+  </div>
+  <div class="auto">
+    <label class="switch"><input type="checkbox" id="autoToggle"><span></span> 自动跟进</label>
+    <span id="autoInfo" class="muted"></span>
+    <button id="updateNow" class="btn small ghost" title="不等定时器，立刻按最新讨论更新选定的那一版">立即跟进</button>
+  </div>
+</footer>
+
+<div id="toasts" class="toasts"></div>
+
+<dialog id="settings" class="dialog">
+  <form method="dialog" id="settingsForm">
+    <h2>设置</h2>
+
+    <fieldset>
+      <legend>大模型</legend>
+      <label>服务商
+        <select id="llmPreset"></select>
+      </label>
+      <label>API Key
+        <div class="keyrow">
+          <input id="llm_api_key" type="password" autocomplete="off" class="input">
+          <button type="button" class="link" id="llmKeyClear">清除</button>
+        </div>
+        <small id="llmKeyHint" class="muted"></small>
+      </label>
+      <label>接口地址（Base URL）
+        <input id="llm_base_url" class="input" placeholder="留空 = 官方地址；用中转/代理时填这里">
+      </label>
+      <div class="grid2">
+        <label>模型名
+          <input id="llm_model" class="input" placeholder="例如 claude-opus-5-5">
+        </label>
+        <label>最大输出 tokens
+          <input id="llm_max_tokens" class="input" placeholder="留空自动">
+        </label>
+      </div>
+      <label id="effortRow">思考强度（effort，仅 Claude）
+        <select id="llm_effort">
+          <option value="">不传（用模型默认）</option>
+          <option value="low">low：最快</option>
+          <option value="medium">medium：平衡（推荐）</option>
+          <option value="high">high：更细致，更慢</option>
+          <option value="xhigh">xhigh</option>
+          <option value="max">max</option>
+        </select>
+      </label>
+      <div class="row">
+        <button type="button" id="testBtn" class="btn small">测试连接</button>
+        <span id="testResult" class="muted"></span>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>语音转写</legend>
+      <div class="radios">
+        <label><input type="radio" name="asr_provider" value="browser"> 浏览器内置识别（零配置）</label>
+        <label><input type="radio" name="asr_provider" value="api"> 转写 API（按段上传，OpenAI 兼容接口）</label>
+      </div>
+      <small class="muted" id="asrBrowserNote">用浏览器自带的语音识别，不用填 Key。Chrome 的识别服务需要能访问 Google；连不上时请改用转写 API（也可以试试 Edge / Safari）。</small>
+      <div id="asrApiFields">
+        <label>转写服务
+          <select id="asrPreset"></select>
+        </label>
+        <label>API Key
+          <div class="keyrow">
+            <input id="asr_api_key" type="password" autocomplete="off" class="input">
+            <button type="button" class="link" id="asrKeyClear">清除</button>
+          </div>
+          <small id="asrKeyHint" class="muted"></small>
+        </label>
+        <label>接口地址（Base URL）
+          <input id="asr_base_url" class="input">
+        </label>
+        <div class="grid2">
+          <label>模型名
+            <input id="asr_model" class="input">
+          </label>
+          <label>语言
+            <input id="asr_language" class="input" placeholder="如 zh；留空自动识别">
+          </label>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>自动跟进</legend>
+      <div class="grid2">
+        <label>检查间隔（秒）
+          <input id="auto_interval" type="number" min="5" class="input">
+        </label>
+        <label>转录新增超过（字）
+          <input id="auto_min_chars" type="number" min="1" class="input">
+        </label>
+      </div>
+      <small class="muted">方案里的起始值是 180 秒、300 字。演示时可以调小，比如 30 秒、100 字。</small>
+    </fieldset>
+
+    <p class="muted small-note">设置保存在本机项目目录的 settings.local.json（已加入 .gitignore）；Key 不会回传到页面上。</p>
+    <div class="dialog-actions">
+      <button value="cancel" class="btn ghost" formnovalidate>取消</button>
+      <button id="saveBtn" value="save" class="btn primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
